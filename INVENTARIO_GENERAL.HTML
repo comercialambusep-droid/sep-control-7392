@@ -1,0 +1,317 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Inventario Ambulancias</title>
+<style>
+body{font-family:Arial;padding:15px;background:#f2f2f2}
+h1{text-align:center;color:#0b5cad}
+.box{background:white;padding:15px;border-radius:10px;margin-bottom:15px}
+input,select{padding:9px;margin:4px;width:48%;box-sizing:border-box}
+button{padding:11px;background:#0b5cad;color:white;border:none;border-radius:8px;margin:4px;cursor:pointer;font-weight:bold}
+.btn-verde{background:#1a9e4b}.btn-negro{background:#333}.btn-naranja{background:#e67e22}.btn-rojo{background:#c0392b}
+table{width:100%;border-collapse:collapse;background:white;font-size:12px}
+th,td{border:1px solid #ddd;padding:7px;text-align:center}
+.verde{background:#c8f7c5}.amarillo{background:#fff3a6}.rojo{background:#ffb3b3}
+.aviso{background:#fff3cd;border:1px solid #ffc107;padding:10px;border-radius:8px}
+@media print{ .no-print{display:none} body{background:white} }
+</style>
+</head>
+<body>
+<h1>🚑 INVENTARIO AMBULANCIAS</h1>
+<h3 style="text-align:center">Bodega Principal | Norma 3100</h3>
+<p id="estadoSync" style="text-align:center;font-weight:bold;color:#1a9e4b">🔄 Conectando...</p>
+<div id="alertas" style="background:#ffcccc;border:2px solid red;padding:15px;border-radius:10px;margin:10px 0;font-weight:bold">🔄 Cargando alertas...</div>
+<div class="box aviso no-print">
+<b>Total registros: <span id="total">0</span></b> | <b>Total gastado: $<span id="totalValor">0</span></b><br>
+<b>Colores:</b> 🟢 6 meses o más | 🟡 4 a 5 meses | 🔴 1 a 3 meses o vencido
+<br><br>
+<button onclick="limpiarAlertasResueltas()" style="background:#1a9e4b">🧹 Limpiar alertas ya resueltas</button>
+<button onclick="limpiarResueltosDiario()" style="background:#e67e22">🧹 Borrar alertas del diario ya resueltas</button>
+<button onclick="darBajaVencidos()" style="background:#c0392b">🗑️ Dar de baja todos los vencidos con 0</button>
+</div>
+<div class="box no-print">
+<button class="btn-verde" onclick="exportarCopia()">⬇️ DESCARGAR COPIA</button>
+<button class="btn-naranja" onclick="document.getElementById('fileInput').click()">⬆️ CARGAR COPIA</button>
+<input type="file" id="fileInput" accept=".json" style="display:none" onchange="importarCopia(event)">
+<button class="btn-negro" onclick="exportarExcel()">📊 EXPORTAR A EXCEL</button>
+<button class="btn-rojo" onclick="borrarTodo()">🗑️ BORRAR TODO</button>
+<button style="background:#0b5cad" onclick="cargarNube()">🔄 ACTUALIZAR DESDE LA NUBE</button>
+</div>
+<div class="box no-print">
+<h3>1. INGRESAR COMPRA</h3>
+<input id="nombre" placeholder="NOMBRE Ej: Jeringa 5ml">
+<input id="vence" type="date">
+<input id="lote" placeholder="LOTE">
+<input id="invima" placeholder="REGISTRO INVIMA">
+<input id="marca" placeholder="MARCA">
+<input id="lab" placeholder="LABORATORIO">
+<input id="cant" type="number" placeholder="CANTIDAD">
+<input id="valor" type="text" inputmode="numeric" placeholder="VALOR $ Ej: 2500">
+<input id="pres" placeholder="PRESENTACIÓN Ej: Caja x 100">
+<select id="unidad"><option value="">UNIDAD DE MEDIDA</option><option>Unidad</option><option>Caja</option><option>Par</option><option>Frasco</option><option>Ampolla</option><option>Paquete</option><option>Rollo</option><option>Litro</option><option>Kit</option></select>
+<input id="factura" placeholder="No. FACTURA">
+<input id="desc" placeholder="DESCRIPCIÓN" style="width:97%">
+<br><button onclick="agregar()">✅ Agregar a Bodega Principal</button>
+<button style="background:#333" onclick="limpiarCasillas()">🧹 Limpiar casillas</button>
+</div>
+<div class="box">
+<h3>2. VER Y FILTRAR</h3>
+<div class="no-print">
+<select id="ver" onchange="mostrar()" style="width:30%">
+<option value="TODAS">TODAS</option>
+<option value="Principal">Bodega Principal</option>
+<option value="MOVIL 13">MOVIL 13</option>
+<option value="MOVIL 37">MOVIL 37</option>
+<option value="MOVIL O2">MOVIL O2</option>
+</select>
+<input id="buscar" placeholder="🔍 Buscar..." onkeyup="mostrar()" style="width:45%">
+<br>
+<button class="btn-negro" onclick="imprimirGeneral()">🖨️ IMPRIMIR INVENTARIO GENERAL</button>
+<button style="background:#e67e22;padding:6px 10px!important;font-size:12px!important" onclick="imprimirVista()">🖨️ IMPRIMIR LO QUE ESTOY VIENDO</button>
+</div>
+<table>
+<thead><tr><th>Bodega</th><th>Nombre</th><th>Vence</th><th>Lote</th><th>INVIMA</th><th>Marca</th><th>Lab.</th><th>Cant.</th><th>Valor</th><th>Present.</th><th>Unidad</th><th>Factura</th><th>Estado</th><th class="no-print">Acción</th></tr></thead>
+<tbody id="tabla"></tbody>
+</table>
+</div>
+<script>
+const URL_SHEETS="https://script.google.com/macros/s/AKfycbxvPMHq4zNYOIocyPlPFYt-M0P8cUHFSOiRbVR0jDWP_5boleoAFS-qMgB3LksQTMTljg/exec";
+const IDEALES = {
+"ASPIRADOR DE SECRECIONES":1,"CILINDRO DE OXIGENO BASE":1,"CILINDRO DE OXIGENO PORTATIL":1,"FLUJO-MANOMETRO PORTATIL":1,"MANOMETRO / FLUJOMETRO BASE O DE PARED":1,"MONITOR MULTIPARAMETROS":1,"BRAZALETE DE UNA VIA ADULTO":1,"BRAZALETE DE UNA VIA PEDIATRICO":1,"SENSOR DE SPO2":1,"CABLES DE ECG":1,"ELECTRODOS":10,"FONENDOSCOPIO ADULTO":1,"TENSIOMETRO ADULTO":1,"FONENDOSCOPIO PEDIATRICO":1,"TENSIOMETRO PEDIATRICO":1,"DEA (Desfibrilador Externo Automatico)":1,"PARCHES PARA DEA ADULTO / PEDIATRICO":1,"TERMOHIGROMETRO":1,"TERMOMETRO DIGITAL":1,"GLUCOMETRO":1,
+"BVM ADULTO":1,"BVM PEDIATRICO":1,"CANULA PUNTA NASAL ADULTA":2,"CANULA PUNTA NASAL PEDIATRICA":1,"MASCARILLA CON RESERVORIO ADULTO":2,"MASCARILLA CON RESERVORIO PEDIATRICA":1,"MASCARILLA SIMPLE ADULTA":2,"MASCARILLA SIMPLE PEDIATRICA":1,"CANULAS DE GUEDEL #0 A LA #5":6,"MASCARA LARINGEA ADULTO":1,"MASCARA LARINGEA PEDIATRICA":1,"MANGUERA PARA ASPIRADOR":1,"SONDA DE ASPIRAR ADULTA":2,"SONDA DE ASPIRAR PEDIATRICA":1,"CANULA DE GUEDEL #4":1,"CANULA DE GUEDEL #5":1,"CANULA DE GUEDEL #0":1,"CANULA DE GUEDEL #1":1,"CANULA DE GUEDEL #2":1,"CANULA DE GUEDEL #3":1,
+"CATETER VENOSO #18":2,"CATETER VENOSO #24":2,"EQUIPO MACROGOTEO":2,"EQUIPO MICROGOTEO":1,"JERINGA 5CC":2,"JERINGA 50CC":1,
+"CAJA DE GUANTES DESECHABLES":2,"CAJA DE TAPABOCAS":1,"TAPABOCAS DE ALTA EFICIENCIA":2,"APOSITO GASA Y ALGODÓN":2,"COMPRESA PAQUETE X 5 UND":1,"APOSITO GASAS ESTERILES PRECORTADA":5,"ESPARADRAPO":1,"MICROPORE":1,"VENDAS ELASTICAS":5,"GANCHOS DE CORDON UMBILICAL":2,"MANTA TERMICA":1,"SABANAS DE CAMILLA":5,"FORRO PROTECTOR DE CAMILLA":1,
+"CLORURO DE SODIO POR 500CC":2,"LACTATO DE RINGER POR 500CC":1,"DEXTROSA 5% POR 500CC":1,"ALCOHOL ANTISEPTICO":1,"ALCOHOL ANTIBACTERIAL":1,"JABON QUIRURGICO":1,"OXIGENO CILINDRO BASE PSI":1,"OXIGENO CILINDRO PORTATIL PSI":1,
+"NEVERA PLASTICA":1,"PILAS CONGELADAS":2,"KIT DE DERRAMES":1,"ATOMIZADOR AMONIO CUATERNARIO":1,"POLVO GRANULADO GELIFICANTE":1,"PAQUETE DE SERVILLETAS DE PAPEL":1,"KIT: RECOGEDOR, ESCOBILLA, ESPATULA":1,"CINTA PH":1,"BATAS DESECHABLES":2,"TIJERAS":1,"GUANTES DE NITRILO (2 PARES)":2,
+"GUARDIAN DE SEGURIDAD ROTULADO":1,"RECIPIENTE ROJO Y NEGRO ROTULADO":1,"BOLSAS NEGRAS":7,"BOLSAS ROJAS":7
+};
+const ESTADOS_HABITACULO = ["Ventilador","Asientos","Calcomanías internas","Luces internas","Techo, paredes y acrílicos"];
+let datos = [];
+let gastosParamedicos = [];
+let diarioData = [];
+let resueltosDiario = JSON.parse(localStorage.getItem('resueltosDiario')||'[]');
+function limpiarResueltosDiario(){
+  if(!confirm('¿Borrar todas las alertas del diario que ya resolviste, para que vuelvan a aparecer?')) return;
+  resueltosDiario=[];
+  localStorage.removeItem('resueltosDiario');
+  mostrar();
+  alert('Listo, ahora vuelve a darle ACTUALIZAR DESDE LA NUBE y ya te van a salir todas las alertas del diario de nuevo.');
+}
+function getVal(row, nombre){
+  if(row[nombre]!==undefined) return row[nombre];
+  let up = nombre.toUpperCase();
+  if(row[up]!==undefined) return row[up];
+  let low = nombre.toLowerCase();
+  if(row[low]!==undefined) return row[low];
+  for(let k in row){ if(k.toLowerCase()===low) return row[k]; }
+  return undefined;
+}
+async function cargarNube(){
+  document.getElementById('estadoSync').innerText = "🔄 Sincronizando...";
+  try{
+    let r = await fetch(URL_SHEETS + "?t=" + Date.now(), {redirect:"follow"});
+    let j = await r.json();
+    let lista = Array.isArray(j) ? j : (j.inventario || []);
+    gastosParamedicos = Array.isArray(j) ? [] : (j.gastos || []);
+    diarioData = Array.isArray(j) ? [] : (j.diario || []);
+    datos = lista.map(x=>({bodega:getVal(x,'bodega')||'', nombre:getVal(x,'nombre')||'', vence:String(getVal(x,'vence')||'').slice(0,10), lote:getVal(x,'lote')||'', invima:getVal(x,'invima')||'', marca:getVal(x,'marca')||'', lab:getVal(x,'lab')||'', cant:parseInt(getVal(x,'cant'))||0, valor:parseFloat(getVal(x,'valor'))||0, pres:getVal(x,'pres')||'', unidad:getVal(x,'unidad')||'', factura:getVal(x,'factura')||'', desc:getVal(x,'desc')||''}));
+    document.getElementById('estadoSync').innerText = "✅ Sincronizado - " + datos.length + " registros - Diario: " + diarioData.length + " filas";
+    mostrar();
+  }catch(e){ document.getElementById('estadoSync').innerText = "❌ Sin conexión"; }
+}
+async function guardarNube(){
+  await fetch(URL_SHEETS,{method:'POST',mode:'no-cors',headers:{'Content-Type':'text/plain'},body:JSON.stringify({action:"guardarTodo", items:datos})});
+}
+function limpiarCasillas(){
+  ['nombre','vence','lote','invima','marca','lab','cant','valor','pres','unidad','factura','desc'].forEach(id=>{document.getElementById(id).value='';});
+  document.getElementById('unidad').value='';
+}
+async function agregar(){
+  let o={action:"guardar", bodega:'Principal',nombre:document.getElementById('nombre').value.trim(),vence:document.getElementById('vence').value,lote:document.getElementById('lote').value,invima:document.getElementById('invima').value,marca:document.getElementById('marca').value,lab:document.getElementById('lab').value,cant:parseInt(document.getElementById('cant').value),valor:document.getElementById('valor').value,pres:document.getElementById('pres').value,unidad:document.getElementById('unidad').value,factura:document.getElementById('factura').value,desc:document.getElementById('desc').value};
+  if(!o.nombre||!o.vence||!o.cant){alert('Falta NOMBRE, VENCIMIENTO o CANTIDAD'); return;}
+  await fetch(URL_SHEETS,{method:'POST',mode:'no-cors',headers:{'Content-Type':'text/plain'},body:JSON.stringify(o)});
+  limpiarCasillas();
+  setTimeout(cargarNube,1500);
+  alert('Guardado: ' + o.nombre);
+}
+function color(v){
+  let hoy=new Date(); hoy.setHours(0,0,0,0);
+  let fv=new Date(v+'T00:00:00');
+  let dias=(fv-hoy)/(1000*60*60*24);
+  if(dias<0) return ['VENCIDO','rojo'];
+  if(dias>=180) return ['🟢 VERDE','verde'];
+  if(dias>=120) return ['🟡 AMARILLO','amarillo'];
+  return ['🔴 ROJO','rojo'];
+}
+function resolverDiario(movil, articulo, fecha, fila){
+  let key = movil+'|'+articulo+'|'+fecha+'|'+fila;
+  if(!confirm('¿Ya resolviste '+articulo+' de '+movil+'?')) return;
+  resueltosDiario.push(key);
+  localStorage.setItem('resueltosDiario', JSON.stringify(resueltosDiario));
+  mostrar();
+}
+function mostrarAlertasDiario(){
+  let h='';
+  if(diarioData.length===0) return '⚠️ DIARIO: No me está llegando ningún dato del diario<br>';
+  // FINAL: solo el ULTIMO diario de cada móvil
+  let ultimoPorMovil = {};
+  diarioData.forEach(row=>{
+    let m = getVal(row,'movil') || '';
+    if(!m) return;
+    ultimoPorMovil[String(m).trim().toUpperCase()] = row;
+  });
+  let filasFiltradas = Object.values(ultimoPorMovil);
+  filasFiltradas.reverse().forEach(row=>{
+    let movil = getVal(row,'movil') || '';
+    if(!movil) return;
+    let fecha = String(getVal(row,'fecha')||'').slice(0,10);
+    let paramedico = getVal(row,'paramedico') || '';
+    let filaId = row._fila || row._FILA || fecha;
+    Object.keys(IDEALES).forEach(art=>{
+      let valRaw = getVal(row, art);
+      if(valRaw===undefined) return;
+      let contado = Number(valRaw);
+      if(isNaN(contado)) return;
+      let ideal = IDEALES[art];
+      let key = movil+'|'+art+'|'+fecha+'|'+filaId;
+      if(resueltosDiario.includes(key)) return;
+      if(contado < ideal){
+        h+=`⚠️ EN ${movil} FALTAN ${ideal-contado} x ${art} - Contó ${contado}, debe tener ${ideal} - Fecha: ${fecha} - Paramédico: ${paramedico} <button style="padding:4px 8px;background:#1a9e4b;font-size:11px" onclick="resolverDiario('${movil}','${art.replace(/'/g,"")}','${fecha}','${filaId}')">✅ Ya repuse / Resolver</button><br>`;
+      } else if(contado > ideal){
+        h+=`⚠️ EN ${movil} SOBRAN ${contado-ideal} x ${art} - Contó ${contado}, debe tener ${ideal} - Fecha: ${fecha} - Paramédico: ${paramedico} <button style="padding:4px 8px;background:#1a9e4b;font-size:11px" onclick="resolverDiario('${movil}','${art.replace(/'/g,"")}','${fecha}','${filaId}')">✅ Resolver</button><br>`;
+      }
+    });
+    ESTADOS_HABITACULO.forEach(art=>{
+      let valRaw = getVal(row, art);
+      if(valRaw===undefined) return;
+      let v = String(valRaw).toUpperCase();
+      let key = movil+'|'+art+'|'+fecha+'|'+filaId;
+      if(resueltosDiario.includes(key)) return;
+      if(v==="MALO" || v==="REGULAR"){
+        h+=`⚠️ EN ${movil} HABITÁCULO ${art}: ${v} - Fecha: ${fecha} - Paramédico: ${paramedico} <button style="padding:4px 8px;background:#1a9e4b;font-size:11px" onclick="resolverDiario('${movil}','${art.replace(/'/g,"")}','${fecha}','${filaId}')">✅ Resolver</button><br>`;
+      }
+    });
+  });
+  return h;
+}
+function mostrarAlertas(lista){
+  let h='';
+  lista.forEach(item=>{
+    if(item.cant<=0) return;
+    let c=color(item.vence);
+    if(c[0]==='VENCIDO') h+=`⚠️ EN ${item.bodega.toUpperCase()} VENCIDO: ${item.nombre} - Vence ${item.vence} - Cant: ${item.cant} <button style="padding:4px 8px;background:#c0392b;font-size:11px" onclick="darBajaUno('${item.nombre}','${item.bodega}')">🗑️ Dar de baja</button><br>`;
+    else if(c[1]=='rojo') h+=`⚠️ EN ${item.bodega.toUpperCase()} SE VA A VENCER: ${item.nombre} - Vence ${item.vence}<br>`;
+    if(item.cant<=2 && item.cant>0) h+=`⚠️ STOCK BAJO: ${item.nombre} en ${item.bodega} - Solo quedan ${item.cant}<br>`;
+  });
+  if(gastosParamedicos.length>0){
+    let pendientes=gastosParamedicos.filter(g=>String(getVal(g,'repuesto')||'').toUpperCase()!=="SI");
+    pendientes.slice(-20).reverse().forEach(g=>{
+      let movilG=getVal(g,'movil')||''; let artG=getVal(g,'articulo')||''; let cantG=getVal(g,'cantidad')||''; let parG=getVal(g,'paramedico')||''; let fecG=String(getVal(g,'fecha')||'').slice(0,10); let bitG=getVal(g,'bitacora')||getVal(g,'paciente')||'';
+      h+=`🚑 ${movilG} GASTÓ: ${cantG} x ${artG} - Paramédico: ${parG} - Fecha: ${fecG} - Bitácora: ${bitG} - ⚠️ REPONER <button style="padding:4px 8px;background:#1a9e4b;font-size:11px" onclick="marcarRepuesto(${g._fila||g._FILA},'${String(movilG).replace(/'/g,"")}','${String(artG).replace(/'/g,"")}',${cantG})">✅ Ya repuse</button><br>`;
+    });
+  }
+  h += mostrarAlertasDiario();
+  let div=document.getElementById('alertas');
+  if(h==''){div.innerHTML='✅ Sin alertas en lo que estás viendo';div.style.background='#c8f7c5';div.style.border='2px solid green';}
+  else{div.innerHTML='<h3>🚨 ALERTAS DE LO QUE ESTÁS VIENDO</h3>'+h;div.style.background='#ffcccc';div.style.border='2px solid red';}
+}
+async function marcarRepuesto(fila,movil,articulo,cantidad){
+  if(!confirm('¿Ya le repusiste '+cantidad+' x '+articulo+' a '+movil+'?')) return;
+  gastosParamedicos = gastosParamedicos.filter(g=> (g._fila||g._FILA)!==fila);
+  mostrar();
+  await fetch(URL_SHEETS,{method:'POST',mode:'no-cors',headers:{'Content-Type':'text/plain'},body:JSON.stringify({action:"marcarRepuesto",fila:fila,movil:movil,articulo:articulo,cantidad:Number(cantidad)})});
+  setTimeout(cargarNube,2000);
+}
+async function darBajaUno(nombre,bodega){
+  if(!confirm('¿Dar de baja '+nombre+' de '+bodega+'?')) return;
+  datos.forEach(d=>{ if(d.nombre===nombre && d.bodega===bodega) d.cant=0; });
+  await guardarNube(); setTimeout(cargarNube,1200);
+}
+async function darBajaVencidos(){
+  if(!confirm('¿Dar de baja TODOS los vencidos?')) return;
+  let hoy=new Date(); hoy.setHours(0,0,0,0);
+  let cont=0;
+  datos.forEach(d=>{ let fv=new Date(d.vence+'T00:00:00'); if(fv<hoy && d.cant>0){ d.cant=0; cont++; } });
+  await guardarNube(); setTimeout(cargarNube,1200);
+  alert('Se dieron de baja '+cont+' vencidos');
+}
+async function limpiarAlertasResueltas(){
+  let pendientes=gastosParamedicos.filter(g=>String(getVal(g,'repuesto')||'').toUpperCase()!=="SI");
+  if(pendientes.length===0){ alert('No hay alertas de gastos por limpiar'); return; }
+  if(!confirm('¿Marcar como repuestos los '+pendientes.length+' gastos pendientes?')) return;
+  let copia=[...pendientes];
+  gastosParamedicos=[];
+  mostrar();
+  for(let g of copia){
+    await fetch(URL_SHEETS,{method:'POST',mode:'no-cors',headers:{'Content-Type':'text/plain'},body:JSON.stringify({action:"marcarRepuesto",fila:g._fila||g._FILA,movil:getVal(g,'movil'),articulo:getVal(g,'articulo'),cantidad:Number(getVal(g,'cantidad'))})});
+  }
+  setTimeout(cargarNube,2000);
+  alert('Alertas limpiadas');
+}
+function mostrar(){
+  let ver=document.getElementById('ver').value;
+  let b=document.getElementById('buscar').value.toLowerCase();
+  document.getElementById('total').innerText=datos.length;
+  let filtrados=datos.filter(item=>{
+    if(ver!=='TODAS' && item.bodega!==ver) return false;
+    if(!(item.nombre+' '+item.lote+' '+item.invima+' '+item.marca+' '+item.lab+' '+item.desc).toLowerCase().includes(b)) return false;
+    return true;
+  });
+  mostrarAlertas(filtrados);
+  let totalV=0; filtrados.forEach(f=>{totalV+=(f.valor||0)*(f.cant||0);});
+  document.getElementById('totalValor').innerText=totalV.toLocaleString('es-CO');
+  let html='';
+  filtrados.forEach((item)=>{
+    let i=datos.indexOf(item); let c=color(item.vence);
+    html+=`<tr class="${c[1]}"><td>${item.bodega}</td><td>${item.nombre}<br><small>${item.desc||''}</small></td><td>${item.vence}</td><td>${item.lote}</td><td>${item.invima}</td><td>${item.marca}</td><td>${item.lab}</td><td><b>${item.cant}</b></td><td>$${(item.valor||0).toLocaleString('es-CO')}</td><td>${item.pres}</td><td>${item.unidad}</td><td>${item.factura}</td><td>${c[0]}</td><td class="no-print"><button style="padding:5px;background:#f1c40f;color:#000" onclick="editar(${i})">✏️ Editar</button> <button onclick="trasladar(${i})">➡️ Enviar</button> <button onclick="eliminar(${i})">🗑️</button></td></tr>`;
+  });
+  document.getElementById('tabla').innerHTML=html||'<tr><td colspan=14>Sin datos</td></tr>';
+}
+function editar(i){
+  let item=datos[i];
+  let n=prompt('NOMBRE:',item.nombre); if(n===null) return;
+  let ca=prompt('CANTIDAD:',item.cant);
+  let va=prompt('VALOR $:',item.valor);
+  let ve=prompt('VENCE:',item.vence);
+  let lo=prompt('LOTE:',item.lote);
+  datos[i].nombre=n;
+  if(!isNaN(parseInt(ca))) datos[i].cant=parseInt(ca);
+  if(!isNaN(parseFloat(va))) datos[i].valor=parseFloat(va);
+  if(ve) datos[i].vence=ve;
+  if(lo!==null) datos[i].lote=lo;
+  guardarNube(); setTimeout(cargarNube,1200); alert('Editado: '+n);
+}
+async function trasladar(i){
+  let amb=prompt('¿A cuál móvil? Escribe: MOVIL 13, MOVIL 37 o MOVIL O2'); if(!['MOVIL 13','MOVIL 37','MOVIL O2'].includes(amb)) {alert('Escribe exactamente: MOVIL 13, MOVIL 37 o MOVIL O2'); return;}
+  let cantT=parseInt(prompt('¿Cuántos enviar? Tienes: '+datos[i].cant));
+  if(!cantT||cantT>datos[i].cant){alert('Cantidad no válida'); return;}
+  datos[i].cant-=cantT; datos.push({...datos[i], bodega:amb, cant:cantT});
+  await guardarNube(); setTimeout(cargarNube,1200);
+  alert('Enviado '+cantT+' a '+amb);
+}
+async function eliminar(i){if(confirm('¿Borrar? '+datos[i].nombre)){datos.splice(i,1); await guardarNube(); setTimeout(cargarNube,1200);}}
+function imprimirGeneral(){document.getElementById('ver').value='TODAS'; document.getElementById('buscar').value=''; mostrar(); setTimeout(()=>window.print(),300);}
+function imprimirVista(){window.print();}
+function exportarCopia(){
+  let blob=new Blob([JSON.stringify(datos)],{type:'application/json'});
+  let a=document.createElement('a'); a.href=URL.createObjectURL(blob);
+  a.download='COPIA_'+new Date().toISOString().slice(0,10)+'.json'; a.click();
+}
+async function importarCopia(e){
+  let file=e.target.files[0]; let reader=new FileReader();
+  reader.onload=async function(){ try{ datos=JSON.parse(reader.result); await guardarNube(); setTimeout(cargarNube,1200); alert('Copia cargada'); }catch(err){alert('Archivo no válido');} };
+  reader.readAsText(file);
+}
+function exportarExcel(){
+  let csv='Bodega,Nombre,Vence,Lote,INVIMA,Marca,Laboratorio,Cantidad,Valor,Presentacion,Unidad,Factura,Descripcion\n';
+  datos.forEach(d=>{csv+=`"${d.bodega}","${d.nombre}","${d.vence}","${d.lote}","${d.invima}","${d.marca}","${d.lab}",${d.cant},${d.valor},"${d.pres}","${d.unidad}","${d.factura}","${d.desc}"\n`;});
+  let blob=new Blob(['\ufeff'+csv],{type:'text/csv'}); let a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download='Inventario.csv'; a.click();
+}
+async function borrarTodo(){if(confirm('¿SEGURO? Borra TODO') && confirm('¿De verdad?')){datos=[]; await guardarNube(); setTimeout(cargarNube,1200);}}
+cargarNube();
+setInterval(cargarNube,20000);
+</script>
+</body>
+</html>
